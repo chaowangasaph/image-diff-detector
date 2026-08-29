@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Difference Detection System</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Microsoft YaHei", sans-serif; background: #f5f5f5; padding: 30px; color: #333; }
+  .container { max-width: 1200px; margin: 0 auto; }
+  h1 { text-align: center; margin-bottom: 30px; color: #2c3e50; }
+  .upload-box { background: #fff; border-radius: 12px; padding: 30px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); margin-bottom: 30px; }
+  .upload-row { display: flex; gap: 20px; flex-wrap: wrap; }
+  .upload-col { flex: 1; min-width: 200px; }
+  .upload-col label { display: block; font-weight: 600; margin-bottom: 8px; }
+  .upload-col input[type="file"] { width: 100%; padding: 8px; border: 2px dashed #ccc; border-radius: 8px; background: #fafafa; cursor: pointer; }
+  .upload-col input[type="file"]:hover { border-color: #3498db; }
+  .preview { margin-top: 10px; max-width: 100%; height: 180px; display: flex; align-items: center; justify-content: center; background: #fafafa; border-radius: 8px; overflow: hidden; }
+  .preview img { max-width: 100%; max-height: 180px; object-fit: contain; }
+  .preview .placeholder { color: #999; font-size: 14px; }
+  .threshold-row { margin-top: 20px; display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
+  .threshold-row label { font-weight: 600; }
+  .threshold-row input[type="number"] { width: 80px; padding: 6px 10px; border: 2px solid #ddd; border-radius: 6px; font-size: 14px; }
+  .btn-row { margin-top: 20px; display: flex; gap: 15px; flex-wrap: wrap; }
+  .btn { padding: 12px 36px; font-size: 16px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; transition: all 0.2s; }
+  .btn-primary { background: #3498db; color: #fff; }
+  .btn-primary:hover { background: #2980b9; }
+  .btn-primary:disabled { background: #95a5a6; cursor: not-allowed; }
+  .btn-danger { background: #e74c3c; color: #fff; }
+  .btn-danger:hover { background: #c0392b; }
+  .status { margin-top: 15px; padding: 12px 16px; border-radius: 8px; display: none; }
+  .status.error { display: block; background: #fce4e4; color: #c0392b; border: 1px solid #f5c6cb; }
+  .status.success { display: block; background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+  .status.info { display: block; background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+  .result-box { display: none; }
+  .result-box.visible { display: block; }
+  .result-summary { background: #fff; border-radius: 12px; padding: 20px 30px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); margin-bottom: 30px; }
+  .result-summary h2 { margin-bottom: 10px; }
+  .result-summary .alarm-yes { color: #e74c3c; font-weight: 700; }
+  .result-summary .alarm-no { color: #27ae60; font-weight: 700; }
+  .result-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .result-card { background: #fff; border-radius: 12px; padding: 15px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
+  .result-card h3 { margin-bottom: 10px; font-size: 15px; color: #555; }
+  .result-card img { width: 100%; border-radius: 6px; border: 1px solid #eee; }
+  .loading { display: none; text-align: center; padding: 30px; }
+  .loading .spinner { display: inline-block; width: 40px; height: 40px; border: 4px solid #ddd; border-top-color: #3498db; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Image Difference Detection System</h1>
+
+  <div class="upload-box">
+    <div class="upload-row">
+      <div class="upload-col">
+        <label for="base">Base Image (reference)</label>
+        <input type="file" id="base" accept="image/*">
+        <div class="preview" id="basePreview"><span class="placeholder">No image selected</span></div>
+      </div>
+      <div class="upload-col">
+        <label for="test">Test Image</label>
+        <input type="file" id="test" accept="image/*">
+        <div class="preview" id="testPreview"><span class="placeholder">No image selected</span></div>
+      </div>
+    </div>
+    <div class="threshold-row">
+      <label for="threshold">Area threshold (px):</label>
+      <input type="number" id="threshold" value="50" min="1" max="10000">
+      <span style="color:#888;font-size:13px;">Higher values ignore smaller differences</span>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="compareBtn" onclick="compare()">Compare</button>
+    </div>
+    <div class="status" id="status"></div>
+    <div class="loading" id="loading"><div class="spinner"></div><p style="margin-top:10px;color:#888;">Comparing, please wait...</p></div>
+  </div>
+
+  <div class="result-box" id="resultBox">
+    <div class="result-summary" id="resultSummary"></div>
+    <div class="result-images" id="resultImages"></div>
+  </div>
+</div>
+
+<script>
+  document.getElementById('base').addEventListener('change', function(e) {
+    previewImage(e.target, 'basePreview');
+  });
+  document.getElementById('test').addEventListener('change', function(e) {
+    previewImage(e.target, 'testPreview');
+  });
+
+  function previewImage(input, previewId) {
+    const preview = document.getElementById(previewId);
+    if (input.files && input.files[0]) {
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        preview.innerHTML = '<img src="' + e.target.result + '">';
+      };
+      reader.readAsDataURL(input.files[0]);
+    } else {
+      preview.innerHTML = '<span class="placeholder">No image selected</span>';
+    }
+  }
+
+  function showStatus(msg, type) {
+    const el = document.getElementById('status');
+    el.textContent = msg;
+    el.className = 'status ' + type;
+  }
+
+  function compare() {
+    const baseFile = document.getElementById('base').files[0];
+    const testFile = document.getElementById('test').files[0];
+    if (!baseFile || !testFile) {
+      showStatus('Please select two images', 'error');
+      return;
+    }
+    const threshold = document.getElementById('threshold').value;
+
+    document.getElementById('compareBtn').disabled = true;
+    document.getElementById('loading').style.display = 'block';
+    document.getElementById('resultBox').classList.remove('visible');
+    showStatus('', '');
+
+    const formData = new FormData();
+    formData.append('base', baseFile);
+    formData.append('test', testFile);
+    formData.append('area_threshold', threshold);
+
+    fetch('/compare', { method: 'POST', body: formData })
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('compareBtn').disabled = false;
+        if (data.error) {
+          showStatus(data.error, 'error');
+          return;
+        }
+        showResult(data);
+      })
+      .catch(function(err) {
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('compareBtn').disabled = false;
+        showStatus('Request failed: ' + err.message, 'error');
+      });
+  }
+
+  function showResult(data) {
+    const summary = document.getElementById('resultSummary');
+    const images = document.getElementById('resultImages');
+
+    if (data.alarm) {
+      summary.innerHTML = '<h2>Result: <span class="alarm-yes">Differences found!</span></h2><p>Detected <strong>' + data.box_count + '</strong> significant difference region(s).</p>';
+    } else {
+      summary.innerHTML = '<h2>Result: <span class="alarm-no">Perfect match</span></h2><p>No abnormal differences found between the two images.</p>';
+    }
+
+    images.innerHTML =
+      '<div class="result-card"><h3>Base Image (annotated)</h3><img src="data:image/jpeg;base64,' + data.annotated_base + '"></div>' +
+      '<div class="result-card"><h3>Test Image (annotated)</h3><img src="data:image/jpeg;base64,' + data.annotated_test + '"></div>' +
+      '<div class="result-card"><h3>Diff Heatmap</h3><img src="data:image/jpeg;base64,' + data.diff_visual + '"></div>';
+
+    document.getElementById('resultBox').classList.add('visible');
+  }
+</script>
+</body>
+</html>
